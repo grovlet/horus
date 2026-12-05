@@ -1374,3 +1374,51 @@ class TestTokenRenewal:
 
         assert outcome["status"] == "ok"
         assert urls == ["ws://mas:8000/chat/7/?token=jwt"]
+
+
+class TestSproutCounters:
+    """Issue #210: Sprout's /metrics carry llama-server's counters as sprout:*."""
+
+    SPROUT_METRICS = """\
+# HELP sprout:prompt_tokens_total Prompt tokens read (not counting those already in memory).
+# TYPE sprout:prompt_tokens_total counter
+sprout:prompt_tokens_total 1200
+sprout:prompt_seconds_total 8.5
+sprout:tokens_predicted_total 300
+sprout:tokens_predicted_seconds_total 25
+sprout:requests_processing 0
+"""
+
+    def test_sprout_counters_read_as_llama_server_counters(self, runner):
+        counters = runner.as_llama_server_counters(
+            runner.parse_prometheus(self.SPROUT_METRICS)
+        )
+
+        assert counters["llamacpp:prompt_tokens_total"] == 1200
+        assert counters["llamacpp:prompt_seconds_total"] == 8.5
+        assert counters["llamacpp:tokens_predicted_total"] == 300
+        assert counters["llamacpp:tokens_predicted_seconds_total"] == 25
+        assert counters["sprout:requests_processing"] == 0
+
+    def test_a_question_on_sprout_gets_its_tokens_and_times(self, runner):
+        before = runner.as_llama_server_counters(runner.parse_prometheus(self.SPROUT_METRICS))
+        after = runner.as_llama_server_counters(
+            runner.parse_prometheus(
+                self.SPROUT_METRICS.replace("1200", "1700")
+                .replace("8.5", "10.5")
+                .replace(" 300", " 420")
+                .replace(" 25\n", " 31\n")
+            )
+        )
+
+        usage = runner.llm_usage(before, after)
+
+        assert usage["prompt_tokens"] == 500
+        assert usage["prompt_s"] == 2.0
+        assert usage["generated_tokens"] == 120
+        assert usage["generation_s"] == 6.0
+
+    def test_llama_server_counters_are_left_as_they_are(self, runner):
+        values = {"llamacpp:prompt_tokens_total": 10.0}
+
+        assert runner.as_llama_server_counters(values) == values

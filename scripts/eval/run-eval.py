@@ -526,9 +526,27 @@ def read_routing_decisions(mas_url: str) -> dict[str, dict[str, float]] | None:
     return parse_routing_decisions(response.text) if response.status_code == 200 else None
 
 
+# Sprout (issue #210) publishes llama-server's counters under its own prefix,
+# with the same meaning: read them as llama-server's, so tokens/s are measured
+# the same way for both engines.
+OTHER_SERVER_COUNTER_PREFIXES = ("sprout:",)
+LLAMA_SERVER_COUNTER_PREFIX = "llamacpp:"
+
+
+def as_llama_server_counters(values: dict[str, float]) -> dict[str, float]:
+    counters = dict(values)
+    for name, value in values.items():
+        for prefix in OTHER_SERVER_COUNTER_PREFIXES:
+            if name.startswith(prefix):
+                counters.setdefault(LLAMA_SERVER_COUNTER_PREFIX + name[len(prefix) :], value)
+    return counters
+
+
 def read_llm_counters(container: str, port: int) -> dict[str, float]:
     url = f"http://localhost:{port}/metrics"
-    return parse_prometheus(docker_exec(container, "curl", "-fsS", "-m", "10", url))
+    return as_llama_server_counters(
+        parse_prometheus(docker_exec(container, "curl", "-fsS", "-m", "10", url))
+    )
 
 
 def llama_server_facts(container: str | None) -> dict[str, Any] | None:

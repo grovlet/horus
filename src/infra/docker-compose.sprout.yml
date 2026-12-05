@@ -1,0 +1,32 @@
+# Sprout in place of llama-server, for the comparison of issue #210.
+#
+# Add it after the CPU overlay:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.cpu.yml:docker-compose.sprout.yml
+# (on Windows, separate them with ";"). The service keeps the name `llm`, its
+# port, model folder, memory limit and thread count, so MAS, the agent,
+# Prometheus and scripts/eval/run-eval.py reach it exactly as they reach
+# llama-server, and nothing else in Horus changes.
+#
+# --no-web and --no-speech turn off Sprout's web research and speech, so every
+# answer comes from the documents Horus passes, as with llama-server.
+
+services:
+  llm:
+    image: horus-sprout:${SPROUT_VERSION:-1.3.1}
+    build:
+      context: ./sprout
+      args:
+        SPROUT_VERSION: ${SPROUT_VERSION:-1.3.1}
+    command:
+      - /models/${LLM_GGUF_FILE:-qwen3-4b-instruct-2507-Q4_K_M.gguf}
+      - --serve
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - -t
+      - ${LLM_SERVER_THREADS:-4}
+      - -c
+      - ${LLM_VLLM_MAX_MODEL_LEN:-8192}
+      - --no-web
+      - --no-speech
